@@ -51,6 +51,16 @@ func TestBuildInvoicesStartsWorkerOnlyInEnabledWorkerModes(t *testing.T) {
 	}
 }
 
+func TestBuildInvoicesRejectsMockHTTPWithoutEnabledMockInvoices(t *testing.T) {
+	cfg, merchants := invoiceConfig(t)
+	cfg.Invoices.Enabled = false
+	cfg.Invoices.MockHTTP.APIHosts = []string{"payment:8080"}
+
+	if _, err := buildInvoices(t.Context(), cfg, "api", merchants, nil, nil, time.Now, nil); err == nil {
+		t.Fatal("disabled invoice service accepted mock HTTP")
+	}
+}
+
 type outboxStopRecorder struct {
 	order *[]string
 	err   error

@@ -79,6 +79,23 @@ func TestCreateInvoicePaymentIsAtomicAndReplaysAfterDeadline(t *testing.T) {
 	}
 }
 
+func TestCreateInvoicePaymentAllowsConfiguredExactHTTPCallback(t *testing.T) {
+	now := fixedNow()
+	callbackURL := "http://web/api/v1/internal/payment/callback"
+	merchant := merchantdomain.Merchant{ID: uuid.New(), CallbackURL: callbackURL}
+	repositories := newMemoryRepositories()
+	service := NewService(repositories.invoices, fixedConnectionRegistry{merchantID: merchant.ID}, repositories, func() time.Time { return now }, callbackURL)
+	if _, err := service.CreateInvoicePayment(t.Context(), validRequest(), merchant); err != nil {
+		t.Fatalf("configured callback rejected: %v", err)
+	}
+	merchant.CallbackURL = "http://web/api/v1/other"
+	repositories = newMemoryRepositories()
+	service = NewService(repositories.invoices, fixedConnectionRegistry{merchantID: merchant.ID}, repositories, func() time.Time { return now }, callbackURL)
+	if _, err := service.CreateInvoicePayment(t.Context(), validRequest(), merchant); !errors.Is(err, ErrConnectionUnavailable) {
+		t.Fatalf("unconfigured callback error = %v", err)
+	}
+}
+
 func TestGetInvoicePaymentScopesMerchantAndHidesExpiredLinks(t *testing.T) {
 	now := fixedNow()
 	merchant := merchantdomain.Merchant{ID: uuid.New(), CallbackURL: "https://merchant.example/callback"}

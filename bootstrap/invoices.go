@@ -37,7 +37,7 @@ func buildInvoices(ctx context.Context, cfg config.Config, mode string, merchant
 	if invoices == nil || tx == nil || now == nil {
 		return components, fmt.Errorf("invoice dependencies are required")
 	}
-	components.service = invoiceservice.NewService(invoices, registry, tx, now)
+	components.service = invoiceservice.NewService(invoices, registry, tx, now, cfg.Invoices.MockHTTP.CallbackURLs...)
 	components.notifications = invoiceservice.NewNotificationService(tx, now)
 	if cfg.Invoices.WorkerEnabled && (mode == "worker" || mode == "all") {
 		workerLog := log
@@ -68,11 +68,11 @@ var _ ports.InvoiceProviderRegistry = (*InvoiceProviderRegistry)(nil)
 func buildInvoiceProviderRegistry(ctx context.Context, cfg config.Config, merchants ports.MerchantRepository) (*InvoiceProviderRegistry, error) {
 	registry := &InvoiceProviderRegistry{connections: make(map[uuid.UUID]invoicedomain.Connection, len(cfg.Invoices.Connections)), providers: map[string]ports.InvoiceProvider{}, byID: map[string]invoicedomain.Connection{}, decoders: map[string]ports.InvoiceNotificationDecoder{}}
 
+	if err := cfg.Invoices.Validate(cfg.App.Env); err != nil {
+		return nil, err
+	}
 	if !cfg.Invoices.Enabled {
 		return registry, nil
-	}
-	if err := cfg.Invoices.Validate(); err != nil {
-		return nil, err
 	}
 	if merchants == nil {
 		return nil, fmt.Errorf("invoice merchant repository is required")

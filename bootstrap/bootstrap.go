@@ -70,7 +70,7 @@ func Run(ctx context.Context, cfg config.Config) (func(context.Context) error, e
 	}
 
 	if mode == "api" || mode == "all" {
-		router := httpapi.NewRouter(log, merchantService, paymentService, invoices.service, webhookService, cfg.Security.HMACMaxSkew, httpapi.InvoiceWebhookDependencies{Notifications: invoices.notifications, Decoders: invoices.registry})
+		router := httpapi.NewRouter(log, merchantService, paymentService, invoices.service, webhookService, cfg.Security.HMACMaxSkew, httpapi.InvoiceWebhookDependencies{Notifications: invoices.notifications, Decoders: invoices.registry, APIHosts: cfg.Invoices.MockHTTP.APIHosts})
 		server = &http.Server{
 			Addr:              cfg.HTTP.Addr,
 			Handler:           router,

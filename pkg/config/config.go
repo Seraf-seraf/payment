@@ -2,7 +2,12 @@ package config
 
 import (
 	"errors"
+	"fmt"
+	"net"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -79,6 +84,13 @@ type Invoices struct {
 	ReconcileInterval        time.Duration       `yaml:"reconcile_interval"`
 	ExpiredReconcileInterval time.Duration       `yaml:"expired_reconcile_interval"`
 	Connections              []InvoiceConnection `yaml:"connections"`
+	MockHTTP                 MockHTTP            `yaml:"mock_http"`
+}
+
+// MockHTTP содержит адреса HTTP, разрешённые для локального mock_invoice.
+type MockHTTP struct {
+	APIHosts     []string `yaml:"api_hosts"`
+	CallbackURLs []string `yaml:"callback_urls"`
 }
 
 type InvoiceConnection struct {
@@ -103,7 +115,10 @@ type InvoiceBeneficiary struct {
 	CorrespondentAccount string `yaml:"correspondent_account"`
 }
 
-func (c Invoices) Validate() error {
+func (c Invoices) Validate(appEnv string) error {
+	if err := c.validateMockHTTP(appEnv); err != nil {
+		return err
+	}
 	if !c.Enabled {
 		return nil
 	}
@@ -111,6 +126,71 @@ func (c Invoices) Validate() error {
 		return errors.New("invalid invoices worker configuration")
 	}
 	return nil
+}
+
+func (c Invoices) validateMockHTTP(appEnv string) error {
+	mockHTTP := c.MockHTTP
+	if len(mockHTTP.APIHosts) == 0 && len(mockHTTP.CallbackURLs) == 0 {
+		return nil
+	}
+	if !c.Enabled {
+		return errors.New("invoices mock_http requires invoices to be enabled")
+	}
+	if appEnv != "local" && appEnv != "test" {
+		return errors.New("invoices mock_http is available only in local and test environments")
+	}
+	if len(c.Connections) == 0 {
+		return errors.New("invoices mock_http requires mock_invoice connections")
+	}
+	for _, connection := range c.Connections {
+		if connection.ProviderKind != "mock_invoice" {
+			return errors.New("invoices mock_http requires all connections to use mock_invoice")
+		}
+	}
+	for _, host := range mockHTTP.APIHosts {
+		name, port, err := net.SplitHostPort(host)
+		if err != nil || !validMockHTTPHostname(name) || !validPort(port) {
+			return fmt.Errorf("invalid invoices mock_http api host %q", host)
+		}
+	}
+	for _, callbackURL := range mockHTTP.CallbackURLs {
+		parsed, err := url.Parse(callbackURL)
+		if err != nil || parsed.Scheme != "http" || parsed.Host == "" || parsed.Path == "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil || !validMockHTTPHostname(parsed.Hostname()) {
+			return fmt.Errorf("invalid invoices mock_http callback URL %q", callbackURL)
+		}
+		if port := parsed.Port(); port != "" && !validPort(port) {
+			return fmt.Errorf("invalid invoices mock_http callback URL %q", callbackURL)
+		}
+	}
+	return nil
+}
+
+func validMockHTTPHostname(hostname string) bool {
+	if hostname == "" {
+		return false
+	}
+	if ip := net.ParseIP(hostname); ip != nil {
+		return !ip.IsUnspecified()
+	}
+	if len(hostname) > 253 || strings.HasSuffix(hostname, ".") {
+		return false
+	}
+	for _, label := range strings.Split(hostname, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, character := range label {
+			if (character < 'a' || character > 'z') && (character < 'A' || character > 'Z') && (character < '0' || character > '9') && character != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validPort(port string) bool {
+	number, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && number > 0
 }
 
 // MockProvider содержит настройки тестового провайдера.
@@ -161,7 +241,7 @@ func Load(path string) (Config, error) {
 	if cfg.App.Name == "" {
 		return Config{}, errors.New("app name is required")
 	}
-	if err := cfg.Invoices.Validate(); err != nil {
+	if err := cfg.Invoices.Validate(cfg.App.Env); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

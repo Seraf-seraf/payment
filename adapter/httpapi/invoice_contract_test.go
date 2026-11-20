@@ -144,6 +144,68 @@ func TestGetInvoicePaymentUsesSignedEmptyBodyAndReturnsProjection(t *testing.T) 
 	}
 }
 
+func TestInvoiceHTTPAllowsOnlyConfiguredHostWithoutTLS(t *testing.T) {
+	merchantID, paymentID := uuid.New(), uuid.New()
+	record := invoicedomain.Record{PaymentID: paymentID, MerchantID: merchantID,
+		Request:       invoicedomain.Request{OrderID: "DV-1042", AmountMinor: 1200000, Currency: "RUB", AcceptUntil: time.Date(2030, 10, 13, 6, 0, 0, 0, time.UTC)},
+		IssuanceState: "issued", FundingState: "partial", CreditedMinor: 250000, Revision: 2}
+	invoices := &noopInvoices{getResult: ports.InvoiceGetResult{Status: "pending", Invoice: record}}
+	router := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), fixedMerchantAuth{merchantID: merchantID}, &noopPayments{}, invoices, nil, 5*time.Minute, InvoiceWebhookDependencies{APIHosts: []string{"payment:8080"}})
+	getRequest := func(host string) *http.Request {
+		req := signedInvoiceRequest(http.MethodGet, "/api/v1/invoice-payments/"+paymentID.String(), "", uuid.Nil)
+		req.RemoteAddr = "172.20.0.3:1234"
+		req.Host = host
+		return req
+	}
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, getRequest("payment:8080"))
+	if response.Code != http.StatusOK {
+		t.Fatalf("configured GET status = %d body=%s", response.Code, response.Body.String())
+	}
+	var projection invoiceResponseFixture
+	if err := json.Unmarshal(response.Body.Bytes(), &projection); err != nil || projection.PaymentID != paymentID.String() || projection.FundingState != "partial" {
+		t.Fatalf("configured GET projection = %+v, err=%v", projection, err)
+	}
+
+	requestID := uuid.New()
+	createInvoices := &sequenceInvoices{results: []ports.InvoiceCreateResult{{Invoice: invoicedomain.Record{PaymentID: paymentID, MerchantID: merchantID, Request: invoicedomain.Request{RequestID: requestID, OrderID: "DV-1042", AmountMinor: 1200000, Currency: "RUB", AcceptUntil: time.Date(2030, 10, 13, 6, 0, 0, 0, time.UTC)}, IssuanceState: "queued", FundingState: "none", Revision: 1}, Status: "creating", Created: true}}}
+	createRouter := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), fixedMerchantAuth{merchantID: merchantID}, &noopPayments{}, createInvoices, nil, 5*time.Minute, InvoiceWebhookDependencies{APIHosts: []string{"payment:8080"}})
+	createRequest := signedInvoiceRequest(http.MethodPost, "/api/v1/invoice-payments", fmtInvoiceRequest(requestID), requestID)
+	createRequest.RemoteAddr = "172.20.0.3:1234"
+	createRequest.Host = "payment:8080"
+	createResponse := httptest.NewRecorder()
+	createRouter.ServeHTTP(createResponse, createRequest)
+	if createResponse.Code != http.StatusAccepted || createInvoices.calls != 1 {
+		t.Fatalf("configured signed POST status=%d calls=%d body=%s", createResponse.Code, createInvoices.calls, createResponse.Body.String())
+	}
+
+	for _, test := range []struct {
+		name            string
+		host            string
+		signature       string
+		removeSignature bool
+		status          int
+	}{
+		{name: "missing signature", host: "payment:8080", removeSignature: true, status: http.StatusBadRequest},
+		{name: "invalid signature", host: "payment:8080", signature: "invalid", status: http.StatusUnauthorized},
+		{name: "different host", host: "payment:8081", status: http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req := getRequest(test.host)
+			if test.removeSignature {
+				req.Header.Del("X-Signature")
+			} else if test.signature != "" {
+				req.Header.Set("X-Signature", test.signature)
+			}
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != test.status {
+				t.Fatalf("status = %d body=%s, want %d", rec.Code, rec.Body.String(), test.status)
+			}
+		})
+	}
+}
+
 func TestGetInvoicePaymentUsesMerchantScopedNotFound(t *testing.T) {
 	merchantID, paymentID := uuid.New(), uuid.New()
 	invoices := &noopInvoices{getResult: ports.InvoiceGetResult{Status: "pending", Invoice: invoicedomain.Record{

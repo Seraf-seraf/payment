@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -36,6 +37,7 @@ type Server struct {
 	hmacMaxSkew          time.Duration
 	invoiceNotifications ports.InvoiceNotificationUseCase
 	invoiceDecoders      ports.InvoiceNotificationDecoderRegistry
+	invoiceHTTPHosts     []string
 }
 
 // NewServer создает HTTP server handlers с зависимостями бизнес-слоя.
@@ -59,12 +61,13 @@ func NewServer(
 	if len(invoiceWebhook) > 0 {
 		server.invoiceNotifications = invoiceWebhook[0].Notifications
 		server.invoiceDecoders = invoiceWebhook[0].Decoders
+		server.invoiceHTTPHosts = slices.Clone(invoiceWebhook[0].APIHosts)
 	}
 	return server
 }
 
 func (s *Server) CreateInvoicePayment(w http.ResponseWriter, r *http.Request, params CreateInvoicePaymentParams) {
-	if r.TLS == nil && !remoteIsLoopback(r.RemoteAddr) {
+	if !s.invoiceTransportAllowed(r) {
 		writeError(w, http.StatusBadRequest, "TLS_REQUIRED", "Для удалённых запросов требуется TLS.")
 		return
 	}
@@ -144,7 +147,7 @@ func (s *Server) CreateInvoicePayment(w http.ResponseWriter, r *http.Request, pa
 }
 
 func (s *Server) GetInvoicePayment(w http.ResponseWriter, r *http.Request, paymentID openapi_types.UUID, params GetInvoicePaymentParams) {
-	if r.TLS == nil && !remoteIsLoopback(r.RemoteAddr) {
+	if !s.invoiceTransportAllowed(r) {
 		writeError(w, http.StatusBadRequest, "TLS_REQUIRED", "Для удалённых запросов требуется TLS.")
 		return
 	}
@@ -172,6 +175,10 @@ func (s *Server) GetInvoicePayment(w http.ResponseWriter, r *http.Request, payme
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) invoiceTransportAllowed(r *http.Request) bool {
+	return r.TLS != nil || remoteIsLoopback(r.RemoteAddr) || slices.Contains(s.invoiceHTTPHosts, r.Host)
 }
 
 func remoteIsLoopback(remoteAddr string) bool {

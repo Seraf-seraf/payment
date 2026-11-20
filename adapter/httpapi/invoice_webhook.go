@@ -15,6 +15,7 @@ const maxInvoiceBodyBytes int64 = 1 << 20
 type InvoiceWebhookDependencies struct {
 	Notifications ports.InvoiceNotificationUseCase
 	Decoders      ports.InvoiceNotificationDecoderRegistry
+	APIHosts      []string
 }
 
 func limitInvoiceBody(next http.Handler) http.Handler {

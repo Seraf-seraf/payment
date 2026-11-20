@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,16 +34,17 @@ const (
 )
 
 type Service struct {
-	invoices ports.InvoiceRepository
-	registry ports.InvoiceProviderRegistry
-	tx       ports.TransactionManager
-	now      func() time.Time
+	invoices     ports.InvoiceRepository
+	registry     ports.InvoiceProviderRegistry
+	tx           ports.TransactionManager
+	now          func() time.Time
+	callbackURLs []string
 }
 
 var _ ports.InvoiceUseCase = (*Service)(nil)
 
-func NewService(invoices ports.InvoiceRepository, registry ports.InvoiceProviderRegistry, tx ports.TransactionManager, now func() time.Time) *Service {
-	return &Service{invoices: invoices, registry: registry, tx: tx, now: now}
+func NewService(invoices ports.InvoiceRepository, registry ports.InvoiceProviderRegistry, tx ports.TransactionManager, now func() time.Time, callbackURLs ...string) *Service {
+	return &Service{invoices: invoices, registry: registry, tx: tx, now: now, callbackURLs: slices.Clone(callbackURLs)}
 }
 
 func (s *Service) CreateInvoicePayment(ctx context.Context, req invoicedomain.Request, merchant merchantdomain.Merchant) (ports.InvoiceCreateResult, error) {
@@ -80,7 +82,7 @@ func (s *Service) CreateInvoicePayment(ctx context.Context, req invoicedomain.Re
 	if !supportsTerms(connection.Capabilities, req.Lines) {
 		return ports.InvoiceCreateResult{}, ErrUnsupportedTerms
 	}
-	if err := validateCallbackURL(merchant.CallbackURL); err != nil {
+	if err := validateCallbackURL(merchant.CallbackURL, s.callbackURLs); err != nil {
 		return ports.InvoiceCreateResult{}, ErrConnectionUnavailable
 	}
 
@@ -246,7 +248,7 @@ func supportsTerms(capabilities invoicedomain.Capabilities, lines []invoicedomai
 	return true
 }
 
-func validateCallbackURL(value string) error {
+func validateCallbackURL(value string, allowedCallbacks []string) error {
 	parsed, err := url.Parse(strings.TrimSpace(value))
 	if err != nil || parsed.Host == "" || parsed.User != nil {
 		return ErrInvalidRequest
@@ -256,6 +258,9 @@ func validateCallbackURL(value string) error {
 	}
 	if parsed.Scheme != "http" {
 		return ErrInvalidRequest
+	}
+	if slices.Contains(allowedCallbacks, value) {
+		return nil
 	}
 	host := parsed.Hostname()
 	if strings.EqualFold(host, "localhost") {
