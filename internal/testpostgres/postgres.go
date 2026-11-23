@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
@@ -24,7 +27,9 @@ var containerDSN string
 func Run(m *testing.M) (code int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	name := "payment-functional-" + strings.TrimSuffix(filepath.Base(os.Args[0]), ".test")
 	container, err := postgres.Run(ctx, "postgres:16.13-alpine3.23",
+		testcontainers.WithName(name),
 		postgres.WithDatabase(databaseName), postgres.WithUsername("payment_test"),
 		postgres.WithPassword(uuid.NewString()), postgres.BasicWaitStrategies())
 	if container != nil {
@@ -50,12 +55,17 @@ func Run(m *testing.M) (code int) {
 	return m.Run()
 }
 
-func Schema(t *testing.T, migrationsPath string) (*pgxpool.Pool, *goose.Provider) {
+func ClusterDSN(t *testing.T) string {
 	t.Helper()
 	if containerDSN == "" {
 		t.Fatal("PostgreSQL testcontainer must be initialized by TestMain")
 	}
-	config, err := pgxpool.ParseConfig(containerDSN)
+	return containerDSN
+}
+
+func Schema(t *testing.T, migrationsPath string) (*pgxpool.Pool, *goose.Provider) {
+	t.Helper()
+	config, err := pgxpool.ParseConfig(ClusterDSN(t))
 	must(t, err)
 	if config.ConnConfig.Database != databaseName {
 		t.Fatal("unexpected testcontainer database")

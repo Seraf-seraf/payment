@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"crypto/hmac"
+	"errors"
 
 	merchantdomain "github.com/Seraf-seraf/payment/domain/merchant"
 	"github.com/Seraf-seraf/payment/pkg/crypto"
@@ -88,4 +90,31 @@ func (r *MerchantRepository) queryMerchant(ctx context.Context, query string, ar
 	}
 	merchant.SharedSecret = sharedSecret
 	return merchant, nil
+}
+
+// Ensure inserts a merchant once and confirms equivalent credentials on retry.
+func (r *MerchantRepository) Ensure(ctx context.Context, expected merchantdomain.Merchant) error {
+	encrypted, err := crypto.EncryptSecret(r.encryptionKey, expected.SharedSecret)
+	if err != nil {
+		return errors.New("MERCHANT_ENCRYPTION")
+	}
+	const insert = `
+INSERT INTO merchants (id, name, api_key_hash, shared_secret_encrypted, callback_url, provider_name, is_active)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT DO NOTHING`
+	tag, err := r.db.Exec(ctx, insert, expected.ID, expected.Name, expected.APIKeyHash,
+		encrypted, expected.CallbackURL, expected.ProviderName, expected.IsActive)
+	if err != nil {
+		return errors.New("MERCHANT_WRITE")
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	actual, err := r.FindByID(ctx, expected.ID)
+	if err != nil || actual.APIKeyHash != expected.APIKeyHash ||
+		actual.CallbackURL != expected.CallbackURL || actual.ProviderName != expected.ProviderName ||
+		actual.IsActive != expected.IsActive || !hmac.Equal([]byte(actual.SharedSecret), []byte(expected.SharedSecret)) {
+		return errors.New("MERCHANT_CONFLICT")
+	}
+	return nil
 }
