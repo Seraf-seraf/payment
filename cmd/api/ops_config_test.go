@@ -35,6 +35,17 @@ providers:
 	if err := validateOpsConfig(envPath, expected); err != nil {
 		t.Fatal(err)
 	}
+	badURL := expected
+	badURL.APIURL += "#"
+	if err := validateOpsConfig(envPath, badURL); err == nil || err.Error() != "CONFIG_API_URL" {
+		t.Fatalf("expected literal API URL mismatch, got %v", err)
+	}
+	badMerchant := expected
+	badMerchant.MerchantID = strings.ReplaceAll(expected.MerchantID, "-", "")
+	if err := validateOpsConfig(envPath, badMerchant); err == nil || err.Error() != "CONFIG_MERCHANT" {
+		t.Fatalf("expected malformed merchant scope, got %v", err)
+	}
+
 	for _, endpoint := range []string{"wrong:5432", "db:5433"} {
 		if err := os.WriteFile(configPath, []byte(strings.ReplaceAll(native, "db:5432", endpoint)), 0600); err != nil {
 			t.Fatal(err)

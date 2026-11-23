@@ -95,20 +95,20 @@ func validateOpsConfig(path string, expected configExpectation) error {
 		return errors.New("DATABASE_IDENTITY")
 	}
 
-	api, err := url.Parse(expected.APIURL)
-	if err != nil || cfg.HTTP.Addr != ":8080" || api.Scheme != "http" || api.Host != "payment:8080" ||
-		api.User != nil || api.Path != "" || api.ForceQuery || api.RawQuery != "" || api.Fragment != "" {
+	const apiHost = "payment:8080"
+	if cfg.HTTP.Addr != ":8080" || expected.APIURL != "http://"+apiHost {
 		return errors.New("CONFIG_API_URL")
 	}
-	merchantID, err := uuid.Parse(expected.MerchantID)
-	if err != nil || merchantID == uuid.Nil || !validCallbackURL(expected.CallbackURL) {
+	merchantID, err := parseOpsUUID(expected.MerchantID)
+	if err != nil || !validCallbackURL(expected.CallbackURL) {
 		return errors.New("CONFIG_MERCHANT")
 	}
 
 	providers := cfg.Providers
-	if !providers.Mock.Enabled || providers.Default != "mock" || providers.Mock.WebhookSecret == "" ||
+	if !providers.Mock.Enabled || providers.Default != "mock" || strings.TrimSpace(providers.Mock.WebhookSecret) == "" ||
 		providers.CloudPayments.Enabled || providers.CloudPayments.PublicID != "" || providers.CloudPayments.APISecret != "" ||
-		providers.TBank.Enabled || providers.TBank.TerminalKey != "" || providers.TBank.Password != "" {
+		providers.TBank.Enabled || providers.TBank.TerminalKey != "" || providers.TBank.Password != "" ||
+		env["TBANK_NOTIFICATION_URL"] != "" {
 		return errors.New("CONFIG_MOCK")
 	}
 	if expected.MockEnabled && (cfg.Outbox.PollInterval != time.Second ||
@@ -136,7 +136,7 @@ func validateOpsConfig(path string, expected configExpectation) error {
 		}
 		return nil
 	}
-	if !slices.Contains(cfg.Invoices.MockHTTP.APIHosts, api.Host) ||
+	if !slices.Contains(cfg.Invoices.MockHTTP.APIHosts, apiHost) ||
 		!slices.Contains(cfg.Invoices.MockHTTP.CallbackURLs, expected.CallbackURL) {
 		return errors.New("CONFIG_INVOICE_URL")
 	}
@@ -144,10 +144,10 @@ func validateOpsConfig(path string, expected configExpectation) error {
 		return errors.New("CONFIG_INVOICE_MERCHANT")
 	}
 	connection := cfg.Invoices.Connections[0]
-	id, err := uuid.Parse(connection.ID)
-	invoiceMerchant, merchantErr := uuid.Parse(connection.MerchantID)
+	id, err := parseOpsUUID(connection.ID)
+	invoiceMerchant, merchantErr := parseOpsUUID(connection.MerchantID)
 	secret := env[connection.WebhookSecretEnv]
-	if err != nil || id == uuid.Nil || id == merchantID || merchantErr != nil || invoiceMerchant != merchantID ||
+	if err != nil || id == merchantID || merchantErr != nil || invoiceMerchant != merchantID ||
 		connection.ProviderKind != "mock_invoice" || connection.WebhookSecretEnv != "PAYMENT_INVOICE_WEBHOOK_SECRET" ||
 		strings.TrimSpace(secret) == "" || connection.EvidenceMode != "bank_credits" ||
 		connection.CreationReplay != "provider_idempotent" || connection.OperationIDStrategy != "shared_operation_id" {
@@ -158,6 +158,14 @@ func validateOpsConfig(path string, expected configExpectation) error {
 		return errors.New("CONFIG_INVOICE_WEBHOOK")
 	}
 	return nil
+}
+
+func parseOpsUUID(value string) (uuid.UUID, error) {
+	id, err := uuid.Parse(value)
+	if err != nil || !strings.EqualFold(id.String(), value) || id.Variant() != uuid.RFC4122 || id.Version() < 1 || id.Version() > 8 {
+		return uuid.Nil, errors.New("INVALID_UUID")
+	}
+	return id, nil
 }
 
 func validCallbackURL(value string) bool {

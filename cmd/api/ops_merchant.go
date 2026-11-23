@@ -8,7 +8,6 @@ import (
 	"github.com/Seraf-seraf/payment/domain/merchant"
 	"github.com/Seraf-seraf/payment/pkg/config"
 	"github.com/Seraf-seraf/payment/pkg/crypto"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,8 +21,8 @@ type merchantRequest struct {
 }
 
 func ensureMerchant(ctx context.Context, cfg config.Config, request merchantRequest) error {
-	id, err := uuid.Parse(request.ID)
-	if err != nil || id == uuid.Nil || request.Name == "" || request.APIKey == "" ||
+	id, err := parseOpsUUID(request.ID)
+	if err != nil || request.Name == "" || request.APIKey == "" ||
 		request.Secret == "" || cfg.Security.EncryptionKey == "" || !validCallbackURL(request.CallbackURL) ||
 		cfg.Providers.Default != "mock" || !cfg.Providers.Mock.Enabled {
 		return errors.New("MERCHANT_INPUT")
