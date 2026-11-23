@@ -32,12 +32,23 @@ func TestFunctionalPaymentOps(t *testing.T) {
 
 	provision := `{"database":"payment_ops_test","admin_dsn":"` + adminDSN + `"}`
 	schema := `{"database":"payment_ops_test"}`
-	testConcurrentOps(t, ctx, "ensure-database", provision)
-	requireOpsOK(t, runOps(ctx, []string{"ops", "ensure-database"}, strings.NewReader(provision)))
-
 	admin, err := pgx.Connect(ctx, adminDSN)
 	requireOpsOK(t, err)
 	defer admin.Close(context.Background())
+	_, err = admin.Exec(ctx, "CREATE ROLE payment_ops_test LOGIN PASSWORD 'unexpected'")
+	requireOpsOK(t, err)
+	expectOpsError(t, runOps(ctx, []string{"ops", "ensure-database"}, strings.NewReader(provision)), "DATABASE_PAYMENT_CONNECTION")
+	var exists bool
+	requireOpsOK(t, admin.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)", database).Scan(&exists))
+	if exists {
+		t.Fatal("database was created despite a credential conflict")
+	}
+	_, err = admin.Exec(ctx, "DROP ROLE payment_ops_test")
+	requireOpsOK(t, err)
+
+	testConcurrentOps(t, ctx, "ensure-database", provision)
+	requireOpsOK(t, runOps(ctx, []string{"ops", "ensure-database"}, strings.NewReader(provision)))
+
 	_, err = admin.Exec(ctx, "GRANT pg_read_all_data TO payment_ops_test")
 	requireOpsOK(t, err)
 	expectOpsError(t, runOps(ctx, []string{"ops", "ensure-database"}, strings.NewReader(provision)), "DATABASE_ROLE_PRIVILEGES")

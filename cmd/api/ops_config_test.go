@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -11,12 +12,13 @@ func TestValidateOpsConfigWithRawEnv(t *testing.T) {
 	configPath := filepath.Join(root, "config.yaml")
 	envPath := filepath.Join(root, "payment.env")
 	t.Setenv("CONFIG_PATH", configPath)
-	if err := os.WriteFile(configPath, []byte(`postgres:
+	const native = `postgres:
   dsn: postgres://payment:p%24%23@db:5432/payment?sslmode=disable
 providers:
   mock:
     webhook_secret: 'secret$with#literal'
-`), 0600); err != nil {
+`
+	if err := os.WriteFile(configPath, []byte(native), 0600); err != nil {
 		t.Fatal(err)
 	}
 	const value = "value$literal#with=equals"
@@ -33,6 +35,28 @@ providers:
 	if err := validateOpsConfig(envPath, expected); err != nil {
 		t.Fatal(err)
 	}
+	for _, endpoint := range []string{"wrong:5432", "db:5433"} {
+		if err := os.WriteFile(configPath, []byte(strings.ReplaceAll(native, "db:5432", endpoint)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := validateOpsConfig(envPath, expected); err == nil || err.Error() != "DATABASE_ENDPOINT" {
+			t.Fatalf("expected database endpoint mismatch, got %v", err)
+		}
+	}
+	if err := os.WriteFile(configPath, []byte(native), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(envPath, []byte("SECURITY_ENCRYPTION_KEY="+value+"\nHTTP_ADDR=127.0.0.1:8080\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateOpsConfig(envPath, expected); err == nil || err.Error() != "CONFIG_API_URL" {
+		t.Fatalf("expected bind address mismatch, got %v", err)
+	}
+	if err := os.WriteFile(envPath, []byte("SECURITY_ENCRYPTION_KEY="+value+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	expected.Methods = append(expected.Methods, "legal_entity_invoice")
 	if err := validateOpsConfig(envPath, expected); err == nil {
 		t.Fatal("invoice method accepted while invoice support is disabled")

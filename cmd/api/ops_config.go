@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"errors"
-	"net"
 	"net/url"
 	"os"
 	"regexp"
@@ -30,7 +29,19 @@ type configExpectation struct {
 	InvoiceConnectionID      string   `json:"invoice_connection_id"`
 }
 
-var envKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+var supportedOpsEnvKeys = map[string]struct{}{
+	"APP_MODE":                       {},
+	"HTTP_ADDR":                      {},
+	"SECURITY_ENCRYPTION_KEY":        {},
+	"CLOUDPAYMENTS_PUBLIC_ID":        {},
+	"CLOUDPAYMENTS_API_SECRET":       {},
+	"TBANK_TERMINAL_KEY":             {},
+	"TBANK_PASSWORD":                 {},
+	"TBANK_NOTIFICATION_URL":         {},
+	"PAYMENT_INVOICE_WEBHOOK_SECRET": {},
+}
+
+var quotedEnvValue = regexp.MustCompile(`^(".*"|'.*')$`)
 
 // The mounted file uses the same literal-value format as Compose env_file raw.
 func readOpsEnv(path string) (map[string]string, error) {
@@ -48,7 +59,9 @@ func readOpsEnv(path string) (map[string]string, error) {
 			continue
 		}
 		key, value, found := strings.Cut(line, "=")
-		if _, duplicate := values[key]; !found || duplicate || !envKeyPattern.MatchString(key) || strings.ContainsAny(value, "\r\x00") {
+		_, allowed := supportedOpsEnvKeys[key]
+		_, duplicate := values[key]
+		if !found || !allowed || duplicate || strings.ContainsAny(value, "\r\x00") || quotedEnvValue.MatchString(value) {
 			return nil, errors.New("ENV_SYNTAX")
 		}
 		values[key] = value
@@ -74,15 +87,17 @@ func validateOpsConfig(path string, expected configExpectation) error {
 	if cfg.App.Mode != "all" || cfg.Security.EncryptionKey == "" || !cfg.Outbox.Enabled || cfg.Outbox.WorkerCount != 1 {
 		return errors.New("CONFIG_RUNTIME")
 	}
-	db, err := paymentConnectionConfig(cfg.Postgres.DSN, expected.Database)
-	if err != nil || db.Database != expected.Database {
+	dsn, err := url.Parse(cfg.Postgres.DSN)
+	if err != nil || dsn.Host != "db:5432" || dsn.RawQuery != "sslmode=disable" {
+		return errors.New("DATABASE_ENDPOINT")
+	}
+	if _, err := paymentConnectionConfig(cfg.Postgres.DSN, expected.Database); err != nil {
 		return errors.New("DATABASE_IDENTITY")
 	}
 
 	api, err := url.Parse(expected.APIURL)
-	_, port, addrErr := net.SplitHostPort(cfg.HTTP.Addr)
-	if err != nil || addrErr != nil || api.Scheme != "http" || api.Host != "payment:8080" || api.Port() != port ||
-		api.User != nil || api.Path != "" || api.RawQuery != "" || api.Fragment != "" {
+	if err != nil || cfg.HTTP.Addr != ":8080" || api.Scheme != "http" || api.Host != "payment:8080" ||
+		api.User != nil || api.Path != "" || api.ForceQuery || api.RawQuery != "" || api.Fragment != "" {
 		return errors.New("CONFIG_API_URL")
 	}
 	merchantID, err := uuid.Parse(expected.MerchantID)

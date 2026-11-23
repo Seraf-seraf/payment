@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
@@ -31,7 +32,7 @@ type schemaRequest struct {
 func paymentConnectionConfig(dsn, expectedDatabase string) (*pgx.ConnConfig, error) {
 	parsed, err := url.Parse(dsn)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") ||
-		parsed.Hostname() == "" || parsed.User == nil || parsed.User.Username() != expectedDatabase ||
+		parsed.Hostname() == "" || parsed.Fragment != "" || parsed.User == nil || parsed.User.Username() != expectedDatabase ||
 		parsed.Path != "/"+expectedDatabase || !databaseNamePattern.MatchString(expectedDatabase) {
 		return nil, errors.New("DATABASE_IDENTITY")
 	}
@@ -97,6 +98,21 @@ SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = $1),
 		return errors.New("DATABASE_OWNER")
 	}
 	identifier := pgx.Identifier{cfg.Database}.Sanitize()
+	if roleExists && !databaseExists {
+		// Confirm the existing role's credentials before creating a database it might not be able to use.
+		probe := cfg.Copy()
+		probe.Database = adminConfig.Database
+		client, err := pgx.ConnectConfig(ctx, probe)
+		if err == nil {
+			client.Close(context.Background())
+		} else {
+			var failure *pgconn.PgError
+			// PostgreSQL checks CONNECT privilege after authenticating the role.
+			if !errors.As(err, &failure) || failure.Code != "42501" {
+				return errors.New("DATABASE_PAYMENT_CONNECTION")
+			}
+		}
+	}
 	if !roleExists {
 		var quotedPassword string
 		if err := admin.QueryRow(ctx, "SELECT quote_literal($1::text)", cfg.Password).Scan(&quotedPassword); err != nil {
