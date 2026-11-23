@@ -224,6 +224,11 @@ type Callback struct {
 
 // Load загружает конфигурацию из YAML-файла и применяет env override.
 func Load(path string) (Config, error) {
+	return LoadWithEnv(path, os.Getenv)
+}
+
+// LoadWithEnv loads native configuration with environment values supplied by lookup.
+func LoadWithEnv(path string, lookup func(string) string) (Config, error) {
 	cfg := defaultConfig()
 	if path != "" {
 		data, err := os.ReadFile(path)
@@ -234,7 +239,7 @@ func Load(path string) (Config, error) {
 			return Config{}, err
 		}
 	}
-	applyEnv(&cfg)
+	applyEnv(&cfg, lookup)
 	if cfg.HTTP.Addr == "" {
 		return Config{}, errors.New("http addr is required")
 	}
@@ -303,29 +308,29 @@ func defaultConfig() Config {
 	}
 }
 
-func applyEnv(cfg *Config) {
-	if value := os.Getenv("CLOUDPAYMENTS_PUBLIC_ID"); value != "" {
+func applyEnv(cfg *Config, lookup func(string) string) {
+	if value := lookup("CLOUDPAYMENTS_PUBLIC_ID"); value != "" {
 		cfg.Providers.CloudPayments.PublicID = value
 	}
-	if value := os.Getenv("CLOUDPAYMENTS_API_SECRET"); value != "" {
+	if value := lookup("CLOUDPAYMENTS_API_SECRET"); value != "" {
 		cfg.Providers.CloudPayments.APISecret = value
 	}
-	if value := os.Getenv("APP_MODE"); value != "" {
+	if value := lookup("APP_MODE"); value != "" {
 		cfg.App.Mode = value
 	}
-	if value := os.Getenv("HTTP_ADDR"); value != "" {
+	if value := lookup("HTTP_ADDR"); value != "" {
 		cfg.HTTP.Addr = value
 	}
-	if value := os.Getenv("TBANK_TERMINAL_KEY"); value != "" {
+	if value := lookup("TBANK_TERMINAL_KEY"); value != "" {
 		cfg.Providers.TBank.TerminalKey = value
 	}
-	if value := os.Getenv("TBANK_PASSWORD"); value != "" {
+	if value := lookup("TBANK_PASSWORD"); value != "" {
 		cfg.Providers.TBank.Password = value
 	}
-	if value := os.Getenv("TBANK_NOTIFICATION_URL"); value != "" {
+	if value := lookup("TBANK_NOTIFICATION_URL"); value != "" {
 		cfg.Providers.TBank.NotificationURL = value
 	}
-	if value := os.Getenv("SECURITY_ENCRYPTION_KEY"); value != "" {
+	if value := lookup("SECURITY_ENCRYPTION_KEY"); value != "" {
 		cfg.Security.EncryptionKey = value
 	}
 }

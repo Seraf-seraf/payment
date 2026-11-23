@@ -12,6 +12,17 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		err := runOps(ctx, os.Args[1:], os.Stdin)
+		stop()
+		if err != nil {
+			_, _ = os.Stderr.WriteString("PAYMENT_OP_ERROR:" + err.Error() + "\n")
+			os.Exit(1)
+		}
+		_, _ = os.Stdout.WriteString("PAYMENT_OP_OK:" + os.Args[2] + "\n")
+		return
+	}
 	cfg, err := config.LoadFromEnv()
 	if err != nil {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("load config failed", slog.Any("error", err))
