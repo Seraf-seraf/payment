@@ -33,6 +33,7 @@ type Server struct {
 	merchants            ports.MerchantAuthenticator
 	payments             ports.PaymentUseCase
 	invoices             ports.InvoiceUseCase
+	manualInvoices       ports.ManualInvoiceUseCase
 	webhooks             ports.WebhookHandler
 	hmacMaxSkew          time.Duration
 	invoiceNotifications ports.InvoiceNotificationUseCase
@@ -58,6 +59,7 @@ func NewServer(
 		webhooks:    webhooks,
 		hmacMaxSkew: hmacMaxSkew,
 	}
+	server.manualInvoices, _ = invoices.(ports.ManualInvoiceUseCase)
 	if len(invoiceWebhook) > 0 {
 		server.invoiceNotifications = invoiceWebhook[0].Notifications
 		server.invoiceDecoders = invoiceWebhook[0].Decoders
@@ -201,6 +203,8 @@ func (s *Server) writeInvoiceError(w http.ResponseWriter, err error, merchantID 
 		writeError(w, http.StatusBadRequest, "VALIDATION_ERROR", "Некорректные данные счёта.")
 	case errors.Is(err, invoiceservice.ErrIdempotencyConflict):
 		writeError(w, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "request_id уже использован с другими данными.")
+	case errors.Is(err, invoiceservice.ErrInvoiceNotIssued):
+		writeError(w, http.StatusConflict, "INVOICE_NOT_ISSUED", "Счёт ещё не выпущен.")
 	case errors.Is(err, invoiceservice.ErrUnsupportedTerms), errors.Is(err, invoiceservice.ErrConnectionUnavailable):
 		writeError(w, http.StatusUnprocessableEntity, "UNSUPPORTED_INVOICE_TERMS", "Счёт с указанными условиями не поддерживается.")
 	default:

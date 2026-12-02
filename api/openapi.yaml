@@ -119,6 +119,81 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
+  /invoice-payments/{payment_id}/manual-confirmations:
+    post:
+      operationId: confirmManualInvoicePayment
+      summary: Record a merchant manual invoice confirmation
+      parameters:
+        - $ref: '#/components/parameters/InvoiceIdempotencyKey'
+        - $ref: '#/components/parameters/XAPIKey'
+        - $ref: '#/components/parameters/XTimestamp'
+        - $ref: '#/components/parameters/XSignature'
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualInvoiceConfirmationRequest'
+      responses:
+        '200':
+          description: Recorded command or exact replay with the current invoice projection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualInvoiceConfirmationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '413':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /invoice-payments/{payment_id}/manual-confirmations/{command_id}:
+    get:
+      operationId: getManualInvoiceConfirmation
+      summary: Read an immutable manual confirmation and the current invoice projection
+      parameters:
+        - $ref: '#/components/parameters/XAPIKey'
+        - $ref: '#/components/parameters/XTimestamp'
+        - $ref: '#/components/parameters/XSignature'
+        - name: payment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: command_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Recorded command and current invoice projection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ManualInvoiceConfirmationResponse'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /payments/{payment_id}:
     get:
       operationId: getPayment
@@ -448,6 +523,79 @@ components:
           format: int64
           minimum: 0
           maximum: 9007199254740991
+    ManualInvoiceConfirmationRequest:
+      type: object
+      additionalProperties: false
+      required: [request_id, amount_minor, paid_at, bank_reference, operator_id]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        amount_minor:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 9007199254740991
+        paid_at:
+          type: string
+          format: date-time
+        bank_reference:
+          type: string
+          minLength: 1
+          description: Bank operation reference, at most 200 characters after trimming
+        reason:
+          type: string
+          nullable: true
+          description: Comment, at most 1000 characters after trimming
+        operator_id:
+          type: string
+          minLength: 1
+    ManualInvoiceConfirmationResponse:
+      type: object
+      additionalProperties: false
+      required: [command_id, merchant_id, payment_id, order_id, invoice_reference, amount_minor, currency, paid_at, recorded_at, bank_reference, reason, operator_id, status, accept_until, projection]
+      properties:
+        command_id:
+          type: string
+          format: uuid
+        merchant_id:
+          type: string
+          format: uuid
+        payment_id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+        invoice_reference:
+          type: string
+        amount_minor:
+          type: integer
+          format: int64
+        currency:
+          type: string
+        paid_at:
+          type: string
+          format: date-time
+        recorded_at:
+          type: string
+          format: date-time
+        bank_reference:
+          type: string
+        reason:
+          type: string
+          nullable: true
+        operator_id:
+          type: string
+        status:
+          type: string
+          enum: [applied, duplicate, requires_review]
+        review_code:
+          type: string
+        accept_until:
+          type: string
+          format: date-time
+        projection:
+          $ref: '#/components/schemas/InvoicePaymentResponse'
     InvoicePaymentResponse:
       type: object
       required: [payment_id, order_id, payment_method, status, issuance_state, funding_state, amount_minor, credited_minor, currency, confirmed_paid, requires_review, review_reasons, revision, accept_until, payment_confirmed_at, confirmation_recorded_at, invoice]

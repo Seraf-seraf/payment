@@ -86,6 +86,7 @@ type Inbox struct {
 }
 type Evidence struct {
 	VerificationKind   string
+	ManualCommandID    *uuid.UUID
 	ID                 uuid.UUID
 	PaymentID          uuid.UUID
 	ConnectionID       string

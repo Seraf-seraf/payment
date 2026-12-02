@@ -53,6 +53,7 @@ func NewRouter(
 	spec := mustOpenAPISpec()
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Use(limitInvoiceBody)
+		api.Use(limitManualInvoiceBody)
 		api.Use(nethttpmiddleware.OapiRequestValidatorWithOptions(spec, &nethttpmiddleware.Options{
 			ErrorHandlerWithOpts: apiRequestValidationError,
 		}))

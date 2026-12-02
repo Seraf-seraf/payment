@@ -568,9 +568,7 @@ func TestFunctionalSafeMigrationDownUp(t *testing.T) {
 	t.Run("empty_roundtrip", func(t *testing.T) {
 		h := storageDB(t)
 		before := h.outboxDefinition(t)
-		_, err := h.migrations.Down(t.Context())
-		storageMust(t, err)
-		_, err = h.migrations.Down(t.Context())
+		_, err := h.migrations.DownTo(t.Context(), 20260708000400)
 		storageMust(t, err)
 		if h.outboxDefinition(t) != before {
 			t.Fatal("invoice Down changed outbox schema")
@@ -587,7 +585,7 @@ func TestFunctionalSafeMigrationDownUp(t *testing.T) {
 	t.Run("inbox_guard", func(t *testing.T) {
 		h := storageDB(t)
 		h.seedInbox(t)
-		_, err := h.migrations.Down(t.Context())
+		_, err := h.migrations.DownTo(t.Context(), 20261008000100)
 		if err == nil {
 			t.Fatal("Down dropped populated inbox")
 		}
@@ -601,7 +599,7 @@ func TestFunctionalSafeMigrationDownUp(t *testing.T) {
 		storageMust(t, h.tx.WithinTx(t.Context(), func(ctx context.Context, r ports.Repositories) error {
 			return r.InvoiceCommands.Create(ctx, h.command("invoice.issue", v.PaymentID))
 		}))
-		_, err := h.migrations.Down(t.Context())
+		_, err := h.migrations.DownTo(t.Context(), 20261008000100)
 		if err == nil {
 			t.Fatal("Down dropped command")
 		}
@@ -612,9 +610,7 @@ func TestFunctionalSafeMigrationDownUp(t *testing.T) {
 	t.Run("invoice_guard", func(t *testing.T) {
 		h := storageDB(t)
 		h.seedInvoice(t, "connection-1", "bank_credits")
-		_, err := h.migrations.Down(t.Context())
-		storageMust(t, err)
-		_, err = h.migrations.Down(t.Context())
+		_, err := h.migrations.DownTo(t.Context(), 20260708000400)
 		if err == nil {
 			t.Fatal("Down dropped invoice")
 		}
@@ -626,9 +622,7 @@ func TestFunctionalSafeMigrationDownUp(t *testing.T) {
 		h := storageDB(t)
 		v := h.record("connection-1", "bank_credits")
 		storageMust(t, h.tx.WithinTx(t.Context(), func(ctx context.Context, r ports.Repositories) error { return r.Payments.Create(ctx, h.parent(v)) }))
-		_, err := h.migrations.Down(t.Context())
-		storageMust(t, err)
-		_, err = h.migrations.Down(t.Context())
+		_, err := h.migrations.DownTo(t.Context(), 20260708000400)
 		if err == nil {
 			t.Fatal("Down ignored invoice parent")
 		}
@@ -647,4 +641,40 @@ func (h *storageHarness) outboxDefinition(t *testing.T) string {
  'constraints',(SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY conname) FROM pg_constraint WHERE conrelid='outbox_events'::regclass)
  )::text`).Scan(&definition))
 	return definition
+}
+
+func TestFunctionalManualMigrationUpgradeAndGuard(t *testing.T) {
+	h := storageDB(t)
+	invoice := h.seedInvoice(t, "connection-1", "bank_credits")
+	_, err := h.migrations.Down(t.Context())
+	storageMust(t, err)
+	if h.count(t, "invoice_payments") != 1 {
+		t.Fatal("removing empty audit changed existing invoices")
+	}
+	_, err = h.migrations.Up(t.Context())
+	storageMust(t, err)
+	if h.count(t, "invoice_payments") != 1 || h.count(t, "invoice_manual_confirmations") != 0 {
+		t.Fatal("migration changed existing invoices or populated audit")
+	}
+	commandID := uuid.New()
+	amount := int64(4000)
+	request, hash, err := (d.ManualConfirmationRequest{
+		CommandID: commandID, AmountMinor: amount, PaidAt: h.now, BankReference: "credit-1", OperatorID: "17",
+	}).Normalize(h.now)
+	storageMust(t, err)
+	storageMust(t, h.tx.WithinTx(t.Context(), func(ctx context.Context, r ports.Repositories) error {
+		return r.ManualInvoiceConfirmations.Create(ctx, d.ManualConfirmation{
+			MerchantID: invoice.MerchantID, PaymentID: invoice.PaymentID, Request: request, RequestHash: hash,
+			RecordedAt: h.now, FinancialKey: "bank:credit-1", Status: d.ManualApplied,
+		})
+	}))
+	if _, err := h.pool.Exec(t.Context(), "UPDATE invoice_manual_confirmations SET amount_minor=4001"); err == nil {
+		t.Fatal("immutable audit could be updated")
+	}
+	if _, err := h.migrations.Down(t.Context()); err == nil {
+		t.Fatal("down removed populated audit")
+	}
+	if h.count(t, "invoice_manual_confirmations") != 1 || h.count(t, "invoice_payments") != 1 {
+		t.Fatal("failed down lost financial audit or invoice")
+	}
 }

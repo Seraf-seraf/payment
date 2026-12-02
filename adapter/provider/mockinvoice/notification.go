@@ -17,8 +17,7 @@ import (
 type NotificationDecoder struct {
 	secret   []byte
 	mode     string
-	strategy string
-	aliases  map[string]string
+	identity d.OperationIdentity
 }
 
 func NewNotificationDecoder(secret, mode, strategy string, aliases map[string]string) (*NotificationDecoder, error) {
@@ -32,7 +31,7 @@ func NewNotificationDecoder(secret, mode, strategy string, aliases map[string]st
 		}
 		saved[key] = value
 	}
-	return &NotificationDecoder{secret: []byte(secret), mode: mode, strategy: strategy, aliases: saved}, nil
+	return &NotificationDecoder{secret: []byte(secret), mode: mode, identity: d.OperationIdentity{Strategy: strategy, Aliases: saved}}, nil
 }
 func (d *NotificationDecoder) Acknowledgement() ports.InvoiceAcknowledgement {
 	return ports.InvoiceAcknowledgement{Status: 200, ContentType: "application/json", Body: []byte(`{"status":"ok"}`)}
@@ -93,22 +92,9 @@ func (dec *NotificationDecoder) VerifyAndDecode(envelope ports.InvoiceNotificati
 		return ports.VerifiedInvoiceNotification{}, ports.ErrInvoiceNotificationMalformed
 	}
 	o := d.Observation{Kind: body.Kind, ExternalInvoiceID: body.ExternalInvoiceID, Reference: reference, References: references, ExternalOperationID: body.OperationID, OperationChannel: body.OperationChannel, EvidenceMode: dec.mode, AmountMinor: body.AmountMinor, Currency: body.Currency, RecipientAccount: body.RecipientAccount, PayerINN: body.PayerINN, FinalIncoming: body.FinalIncoming, ProviderOccurredAt: body.ProviderOccurredAt}
-	if dec.mode == "bank_credits" && body.OperationID != "" {
-		canonical := ""
-		switch dec.strategy {
-		case "shared_operation_id":
-			canonical = body.OperationID
-		case "mapped_operation_id":
-			channel := body.OperationChannel
-			if channel == "" {
-				channel = "webhook"
-			}
-			canonical = dec.aliases[channel+":"+body.OperationID]
-		}
-		if canonical != "" {
-			o.FinancialKey = "bank:" + canonical
-			o.CanonicalFinancialKey = true
-		}
+	if dec.mode == "bank_credits" {
+		o.FinancialKey = dec.identity.BankKey(body.OperationChannel, body.OperationID)
+		o.CanonicalFinancialKey = o.FinancialKey != ""
 	}
 	if body.ProviderOccurredAt != nil {
 		v := body.ProviderOccurredAt.UTC()

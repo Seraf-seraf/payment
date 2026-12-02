@@ -139,3 +139,21 @@ func TestMockInvoiceNotificationsKeepConfiguredEvidenceMode(t *testing.T) {
 		})
 	}
 }
+
+func TestManualOperationIdentityMatchesWebhookAndStatement(t *testing.T) {
+	aliases := map[string]string{
+		"manual:manual-ref": "credit-1", "webhook:webhook-ref": "credit-1", "statement:statement-ref": "credit-1",
+	}
+	decoder, err := NewNotificationDecoder("test-secret", "bank_credits", "mapped_operation_id", aliases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manualKey := decoder.identity.BankKey("manual", " manual-ref ")
+	for _, channel := range []string{"webhook", "statement"} {
+		body := `{"type":"settlement","operation_channel":"` + channel + `","operation_id":"` + channel + `-ref","amount_minor":100,"currency":"RUB","recipient_account":"account","payer_inn":"7701234567","final_incoming":true}`
+		got, err := decoder.VerifyAndDecode(signedEnvelope(body, "test-secret"))
+		if err != nil || !got.Observation.CanonicalFinancialKey || got.Observation.FinancialKey != manualKey {
+			t.Fatalf("%s: %+v, %v", channel, got, err)
+		}
+	}
+}

@@ -70,36 +70,44 @@ func (w *Worker) applyNotification(ctx context.Context, c ports.InvoiceCommand) 
 	})
 }
 
-// Financial facts from inbox and read-back share this application and deduplication path.
 func applyEvidence(ctx context.Context, r ports.Repositories, v *d.Record, p *payment.Payment, inbox d.Inbox, now time.Time) error {
-	result, err := d.PrepareSettlement(*v, string(p.Status), inbox.Observation, now)
+	result, _, err := applyFinancialEvidence(ctx, r, v, p, inbox.Observation, inbox.VerificationKind, nil, now)
 	if err != nil {
 		return err
-	}
-	inserted, conflict := false, false
-	if result.Evidence != nil {
-		evidence := *result.Evidence
-		evidence.ID = uuid.New()
-		evidence.VerificationKind = inbox.VerificationKind
-		inserted, conflict, err = r.Invoices.RecordEvidence(ctx, evidence)
-		if err != nil {
-			return err
-		}
-	}
-	result, err = d.CompleteSettlement(result, inserted, conflict, now)
-	if err != nil {
-		return err
-	}
-	if result.Changed {
-		*v = result.Record
-		p.Status = payment.Status(result.Status)
-		if err := saveProjection(ctx, r, v, p, "receipt_recorded", now); err != nil {
-			return err
-		}
 	}
 	state := "processed"
 	if result.ReviewCode != "" {
 		state = "review"
 	}
 	return r.InvoiceInbox.SetState(ctx, inbox.ID, state, result.ReviewCode, nil, now)
+}
+
+func applyFinancialEvidence(ctx context.Context, r ports.Repositories, v *d.Record, p *payment.Payment, observation d.Observation, verificationKind string, manualCommandID *uuid.UUID, now time.Time) (d.SettlementResult, bool, error) {
+	result, err := d.PrepareSettlement(*v, string(p.Status), observation, now)
+	if err != nil {
+		return result, false, err
+	}
+	inserted, conflict := false, false
+	if result.Evidence != nil {
+		evidence := *result.Evidence
+		evidence.ID = uuid.New()
+		evidence.VerificationKind = verificationKind
+		evidence.ManualCommandID = manualCommandID
+		inserted, conflict, err = r.Invoices.RecordEvidence(ctx, evidence)
+		if err != nil {
+			return result, false, err
+		}
+	}
+	result, err = d.CompleteSettlement(result, inserted, conflict, now)
+	if err != nil {
+		return result, false, err
+	}
+	if result.Changed {
+		*v = result.Record
+		p.Status = payment.Status(result.Status)
+		if err := saveProjection(ctx, r, v, p, "receipt_recorded", now); err != nil {
+			return result, false, err
+		}
+	}
+	return result, inserted, nil
 }

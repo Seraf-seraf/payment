@@ -17,6 +17,11 @@ import (
 	"github.com/google/uuid"
 )
 
+type invoiceAPI struct {
+	ports.InvoiceUseCase
+	ports.ManualInvoiceUseCase
+}
+
 type invoiceComponents struct {
 	registry      *InvoiceProviderRegistry
 	service       ports.InvoiceUseCase
@@ -37,7 +42,10 @@ func buildInvoices(ctx context.Context, cfg config.Config, mode string, merchant
 	if invoices == nil || tx == nil || now == nil {
 		return components, fmt.Errorf("invoice dependencies are required")
 	}
-	components.service = invoiceservice.NewService(invoices, registry, tx, now, cfg.Invoices.MockHTTP.CallbackURLs...)
+	components.service = invoiceAPI{
+		InvoiceUseCase:       invoiceservice.NewService(invoices, registry, tx, now, cfg.Invoices.MockHTTP.CallbackURLs...),
+		ManualInvoiceUseCase: invoiceservice.NewManualConfirmationService(tx, registry, now),
+	}
 	components.notifications = invoiceservice.NewNotificationService(tx, now)
 	if cfg.Invoices.WorkerEnabled && (mode == "worker" || mode == "all") {
 		workerLog := log
@@ -61,12 +69,13 @@ type InvoiceProviderRegistry struct {
 	providers   map[string]ports.InvoiceProvider
 	byID        map[string]invoicedomain.Connection
 	decoders    map[string]ports.InvoiceNotificationDecoder
+	identities  map[string]invoicedomain.OperationIdentity
 }
 
 var _ ports.InvoiceProviderRegistry = (*InvoiceProviderRegistry)(nil)
 
 func buildInvoiceProviderRegistry(ctx context.Context, cfg config.Config, merchants ports.MerchantRepository) (*InvoiceProviderRegistry, error) {
-	registry := &InvoiceProviderRegistry{connections: make(map[uuid.UUID]invoicedomain.Connection, len(cfg.Invoices.Connections)), providers: map[string]ports.InvoiceProvider{}, byID: map[string]invoicedomain.Connection{}, decoders: map[string]ports.InvoiceNotificationDecoder{}}
+	registry := &InvoiceProviderRegistry{connections: make(map[uuid.UUID]invoicedomain.Connection, len(cfg.Invoices.Connections)), providers: map[string]ports.InvoiceProvider{}, byID: map[string]invoicedomain.Connection{}, decoders: map[string]ports.InvoiceNotificationDecoder{}, identities: map[string]invoicedomain.OperationIdentity{}}
 
 	if err := cfg.Invoices.Validate(cfg.App.Env); err != nil {
 		return nil, err
@@ -139,6 +148,7 @@ func buildInvoiceProviderRegistry(ctx context.Context, cfg config.Config, mercha
 		registry.byID[configured.ID] = connection
 		registry.providers[configured.ID] = provider
 		registry.decoders[configured.ID] = decoder
+		registry.identities[configured.ID] = invoicedomain.OperationIdentity{Strategy: configured.OperationIDStrategy, Aliases: configured.OperationAliases}
 		connectionIDs[configured.ID] = struct{}{}
 	}
 
@@ -158,6 +168,11 @@ func (r *InvoiceProviderRegistry) ForConnection(id string) (invoicedomain.Connec
 func (r *InvoiceProviderRegistry) DecoderForConnection(id string) (invoicedomain.Connection, ports.InvoiceNotificationDecoder, bool) {
 	c, ok := r.byID[id]
 	return c, r.decoders[id], ok
+}
+
+func (r *InvoiceProviderRegistry) InvoiceOperationIdentity(id string) (invoicedomain.Connection, invoicedomain.OperationIdentity, bool) {
+	identity, ok := r.identities[id]
+	return r.byID[id], identity, ok
 }
 
 var invoiceSecretEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

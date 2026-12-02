@@ -258,6 +258,27 @@ func (e InvoiceVATKind) Valid() bool {
 	}
 }
 
+// Defines values for ManualInvoiceConfirmationResponseStatus.
+const (
+	Applied        ManualInvoiceConfirmationResponseStatus = "applied"
+	Duplicate      ManualInvoiceConfirmationResponseStatus = "duplicate"
+	RequiresReview ManualInvoiceConfirmationResponseStatus = "requires_review"
+)
+
+// Valid indicates whether the value is a known member of the ManualInvoiceConfirmationResponseStatus enum.
+func (e ManualInvoiceConfirmationResponseStatus) Valid() bool {
+	switch e {
+	case Applied:
+		return true
+	case Duplicate:
+		return true
+	case RequiresReview:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PaymentStatus.
 const (
 	PaymentStatusCanceled  PaymentStatus = "canceled"
@@ -629,6 +650,43 @@ type InvoiceVAT struct {
 // InvoiceVATKind defines model for InvoiceVAT.Kind.
 type InvoiceVATKind string
 
+// ManualInvoiceConfirmationRequest defines model for ManualInvoiceConfirmationRequest.
+type ManualInvoiceConfirmationRequest struct {
+	AmountMinor int64 `json:"amount_minor"`
+
+	// BankReference Bank operation reference, at most 200 characters after trimming
+	BankReference string    `json:"bank_reference"`
+	OperatorId    string    `json:"operator_id"`
+	PaidAt        time.Time `json:"paid_at"`
+
+	// Reason Comment, at most 1000 characters after trimming
+	Reason    *string            `json:"reason,omitempty"`
+	RequestId openapi_types.UUID `json:"request_id"`
+}
+
+// ManualInvoiceConfirmationResponse defines model for ManualInvoiceConfirmationResponse.
+type ManualInvoiceConfirmationResponse struct {
+	AcceptUntil      time.Time                               `json:"accept_until"`
+	AmountMinor      int64                                   `json:"amount_minor"`
+	BankReference    string                                  `json:"bank_reference"`
+	CommandId        openapi_types.UUID                      `json:"command_id"`
+	Currency         string                                  `json:"currency"`
+	InvoiceReference string                                  `json:"invoice_reference"`
+	MerchantId       openapi_types.UUID                      `json:"merchant_id"`
+	OperatorId       string                                  `json:"operator_id"`
+	OrderId          string                                  `json:"order_id"`
+	PaidAt           time.Time                               `json:"paid_at"`
+	PaymentId        openapi_types.UUID                      `json:"payment_id"`
+	Projection       InvoicePaymentResponse                  `json:"projection"`
+	Reason           *string                                 `json:"reason"`
+	RecordedAt       time.Time                               `json:"recorded_at"`
+	ReviewCode       *string                                 `json:"review_code,omitempty"`
+	Status           ManualInvoiceConfirmationResponseStatus `json:"status"`
+}
+
+// ManualInvoiceConfirmationResponseStatus defines model for ManualInvoiceConfirmationResponse.Status.
+type ManualInvoiceConfirmationResponseStatus string
+
 // PaymentResponse defines model for PaymentResponse.
 type PaymentResponse struct {
 	AmountMinor int64              `json:"amount_minor"`
@@ -721,6 +779,21 @@ type GetInvoicePaymentParams struct {
 	XSignature XSignature `json:"X-Signature"`
 }
 
+// ConfirmManualInvoicePaymentParams defines parameters for ConfirmManualInvoicePayment.
+type ConfirmManualInvoicePaymentParams struct {
+	IdempotencyKey InvoiceIdempotencyKey `json:"Idempotency-Key"`
+	XAPIKey        XAPIKey               `json:"X-API-Key"`
+	XTimestamp     XTimestamp            `json:"X-Timestamp"`
+	XSignature     XSignature            `json:"X-Signature"`
+}
+
+// GetManualInvoiceConfirmationParams defines parameters for GetManualInvoiceConfirmation.
+type GetManualInvoiceConfirmationParams struct {
+	XAPIKey    XAPIKey    `json:"X-API-Key"`
+	XTimestamp XTimestamp `json:"X-Timestamp"`
+	XSignature XSignature `json:"X-Signature"`
+}
+
 // CreatePaymentParams defines parameters for CreatePayment.
 type CreatePaymentParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
@@ -761,6 +834,9 @@ type ProviderWebhook400JSONResponseBody struct {
 
 // CreateInvoicePaymentJSONRequestBody defines body for CreateInvoicePayment for application/json ContentType.
 type CreateInvoicePaymentJSONRequestBody = CreateInvoicePaymentRequest
+
+// ConfirmManualInvoicePaymentJSONRequestBody defines body for ConfirmManualInvoicePayment for application/json ContentType.
+type ConfirmManualInvoicePaymentJSONRequestBody = ManualInvoiceConfirmationRequest
 
 // CreatePaymentJSONRequestBody defines body for CreatePayment for application/json ContentType.
 type CreatePaymentJSONRequestBody = CreatePaymentRequest
@@ -974,6 +1050,12 @@ type ServerInterface interface {
 	// Read a legal entity invoice payment projection
 	// (GET /invoice-payments/{payment_id})
 	GetInvoicePayment(w http.ResponseWriter, r *http.Request, paymentId openapi_types.UUID, params GetInvoicePaymentParams)
+	// Record a merchant manual invoice confirmation
+	// (POST /invoice-payments/{payment_id}/manual-confirmations)
+	ConfirmManualInvoicePayment(w http.ResponseWriter, r *http.Request, paymentId openapi_types.UUID, params ConfirmManualInvoicePaymentParams)
+	// Read an immutable manual confirmation and the current invoice projection
+	// (GET /invoice-payments/{payment_id}/manual-confirmations/{command_id})
+	GetManualInvoiceConfirmation(w http.ResponseWriter, r *http.Request, paymentId openapi_types.UUID, commandId openapi_types.UUID, params GetManualInvoiceConfirmationParams)
 	// Create payment
 	// (POST /payments)
 	CreatePayment(w http.ResponseWriter, r *http.Request, params CreatePaymentParams)
@@ -1007,6 +1089,18 @@ func (_ Unimplemented) CreateInvoicePayment(w http.ResponseWriter, r *http.Reque
 // Read a legal entity invoice payment projection
 // (GET /invoice-payments/{payment_id})
 func (_ Unimplemented) GetInvoicePayment(w http.ResponseWriter, r *http.Request, paymentId openapi_types.UUID, params GetInvoicePaymentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Record a merchant manual invoice confirmation
+// (POST /invoice-payments/{payment_id}/manual-confirmations)
+func (_ Unimplemented) ConfirmManualInvoicePayment(w http.ResponseWriter, r *http.Request, paymentId openapi_types.UUID, params ConfirmManualInvoicePaymentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Read an immutable manual confirmation and the current invoice projection
+// (GET /invoice-payments/{payment_id}/manual-confirmations/{command_id})
+func (_ Unimplemented) GetManualInvoiceConfirmation(w http.ResponseWriter, r *http.Request, paymentId openapi_types.UUID, commandId openapi_types.UUID, params GetManualInvoiceConfirmationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1262,6 +1356,238 @@ func (siw *ServerInterfaceWrapper) GetInvoicePayment(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetInvoicePayment(w, r, paymentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmManualInvoicePayment operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmManualInvoicePayment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "payment_id" -------------
+	var paymentId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "payment_id", chi.URLParam(r, "payment_id"), &paymentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "payment_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ConfirmManualInvoicePaymentParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey InvoiceIdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: "uuid"})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-API-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-API-Key")]; found {
+		var XAPIKey XAPIKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-API-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-API-Key", valueList[0], &XAPIKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-API-Key", Err: err})
+			return
+		}
+
+		params.XAPIKey = XAPIKey
+
+	} else {
+		err := fmt.Errorf("Header parameter X-API-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-API-Key", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Timestamp" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Timestamp")]; found {
+		var XTimestamp XTimestamp
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Timestamp", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Timestamp", valueList[0], &XTimestamp, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Timestamp", Err: err})
+			return
+		}
+
+		params.XTimestamp = XTimestamp
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Timestamp is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Timestamp", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Signature" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Signature")]; found {
+		var XSignature XSignature
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Signature", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Signature", valueList[0], &XSignature, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Signature", Err: err})
+			return
+		}
+
+		params.XSignature = XSignature
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Signature is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Signature", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmManualInvoicePayment(w, r, paymentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetManualInvoiceConfirmation operation middleware
+func (siw *ServerInterfaceWrapper) GetManualInvoiceConfirmation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "payment_id" -------------
+	var paymentId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "payment_id", chi.URLParam(r, "payment_id"), &paymentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "payment_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "command_id" -------------
+	var commandId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "command_id", chi.URLParam(r, "command_id"), &commandId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "command_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetManualInvoiceConfirmationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-API-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-API-Key")]; found {
+		var XAPIKey XAPIKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-API-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-API-Key", valueList[0], &XAPIKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-API-Key", Err: err})
+			return
+		}
+
+		params.XAPIKey = XAPIKey
+
+	} else {
+		err := fmt.Errorf("Header parameter X-API-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-API-Key", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Timestamp" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Timestamp")]; found {
+		var XTimestamp XTimestamp
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Timestamp", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Timestamp", valueList[0], &XTimestamp, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Timestamp", Err: err})
+			return
+		}
+
+		params.XTimestamp = XTimestamp
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Timestamp is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Timestamp", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Signature" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Signature")]; found {
+		var XSignature XSignature
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Signature", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Signature", valueList[0], &XSignature, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Signature", Err: err})
+			return
+		}
+
+		params.XSignature = XSignature
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Signature is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Signature", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetManualInvoiceConfirmation(w, r, paymentId, commandId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1656,6 +1982,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/invoice-payments/{payment_id}", wrapper.GetInvoicePayment)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/invoice-payments/{payment_id}/manual-confirmations", wrapper.ConfirmManualInvoicePayment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/invoice-payments/{payment_id}/manual-confirmations/{command_id}", wrapper.GetManualInvoiceConfirmation)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/payments", wrapper.CreatePayment)
 	})
 	r.Group(func(r chi.Router) {
@@ -1879,6 +2211,194 @@ func (response GetInvoicePayment404JSONResponse) VisitGetInvoicePaymentResponse(
 type GetInvoicePayment503JSONResponse ErrorResponse
 
 func (response GetInvoicePayment503JSONResponse) VisitGetInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmManualInvoicePaymentRequestObject struct {
+	PaymentId openapi_types.UUID `json:"payment_id"`
+	Params    ConfirmManualInvoicePaymentParams
+	Body      *ConfirmManualInvoicePaymentJSONRequestBody
+}
+
+type ConfirmManualInvoicePaymentResponseObject interface {
+	VisitConfirmManualInvoicePaymentResponse(w http.ResponseWriter) error
+}
+
+type ConfirmManualInvoicePayment200JSONResponse ManualInvoiceConfirmationResponse
+
+func (response ConfirmManualInvoicePayment200JSONResponse) VisitConfirmManualInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmManualInvoicePayment400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ConfirmManualInvoicePayment400JSONResponse) VisitConfirmManualInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmManualInvoicePayment401JSONResponse ErrorResponse
+
+func (response ConfirmManualInvoicePayment401JSONResponse) VisitConfirmManualInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmManualInvoicePayment404JSONResponse ErrorResponse
+
+func (response ConfirmManualInvoicePayment404JSONResponse) VisitConfirmManualInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmManualInvoicePayment409JSONResponse ErrorResponse
+
+func (response ConfirmManualInvoicePayment409JSONResponse) VisitConfirmManualInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmManualInvoicePayment413JSONResponse ErrorResponse
+
+func (response ConfirmManualInvoicePayment413JSONResponse) VisitConfirmManualInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmManualInvoicePayment503JSONResponse ErrorResponse
+
+func (response ConfirmManualInvoicePayment503JSONResponse) VisitConfirmManualInvoicePaymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetManualInvoiceConfirmationRequestObject struct {
+	PaymentId openapi_types.UUID `json:"payment_id"`
+	CommandId openapi_types.UUID `json:"command_id"`
+	Params    GetManualInvoiceConfirmationParams
+}
+
+type GetManualInvoiceConfirmationResponseObject interface {
+	VisitGetManualInvoiceConfirmationResponse(w http.ResponseWriter) error
+}
+
+type GetManualInvoiceConfirmation200JSONResponse ManualInvoiceConfirmationResponse
+
+func (response GetManualInvoiceConfirmation200JSONResponse) VisitGetManualInvoiceConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetManualInvoiceConfirmation400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetManualInvoiceConfirmation400JSONResponse) VisitGetManualInvoiceConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetManualInvoiceConfirmation401JSONResponse ErrorResponse
+
+func (response GetManualInvoiceConfirmation401JSONResponse) VisitGetManualInvoiceConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetManualInvoiceConfirmation404JSONResponse ErrorResponse
+
+func (response GetManualInvoiceConfirmation404JSONResponse) VisitGetManualInvoiceConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetManualInvoiceConfirmation503JSONResponse ErrorResponse
+
+func (response GetManualInvoiceConfirmation503JSONResponse) VisitGetManualInvoiceConfirmationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -2241,6 +2761,12 @@ type StrictServerInterface interface {
 	// Read a legal entity invoice payment projection
 	// (GET /invoice-payments/{payment_id})
 	GetInvoicePayment(ctx context.Context, request GetInvoicePaymentRequestObject) (GetInvoicePaymentResponseObject, error)
+	// Record a merchant manual invoice confirmation
+	// (POST /invoice-payments/{payment_id}/manual-confirmations)
+	ConfirmManualInvoicePayment(ctx context.Context, request ConfirmManualInvoicePaymentRequestObject) (ConfirmManualInvoicePaymentResponseObject, error)
+	// Read an immutable manual confirmation and the current invoice projection
+	// (GET /invoice-payments/{payment_id}/manual-confirmations/{command_id})
+	GetManualInvoiceConfirmation(ctx context.Context, request GetManualInvoiceConfirmationRequestObject) (GetManualInvoiceConfirmationResponseObject, error)
 	// Create payment
 	// (POST /payments)
 	CreatePayment(ctx context.Context, request CreatePaymentRequestObject) (CreatePaymentResponseObject, error)
@@ -2361,6 +2887,68 @@ func (sh *strictHandler) GetInvoicePayment(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetInvoicePaymentResponseObject); ok {
 		if err := validResponse.VisitGetInvoicePaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmManualInvoicePayment operation middleware
+func (sh *strictHandler) ConfirmManualInvoicePayment(w http.ResponseWriter, r *http.Request, paymentId openapi_types.UUID, params ConfirmManualInvoicePaymentParams) {
+	var request ConfirmManualInvoicePaymentRequestObject
+
+	request.PaymentId = paymentId
+	request.Params = params
+
+	var body ConfirmManualInvoicePaymentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ConfirmManualInvoicePayment(ctx, request.(ConfirmManualInvoicePaymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmManualInvoicePayment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmManualInvoicePaymentResponseObject); ok {
+		if err := validResponse.VisitConfirmManualInvoicePaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetManualInvoiceConfirmation operation middleware
+func (sh *strictHandler) GetManualInvoiceConfirmation(w http.ResponseWriter, r *http.Request, paymentId openapi_types.UUID, commandId openapi_types.UUID, params GetManualInvoiceConfirmationParams) {
+	var request GetManualInvoiceConfirmationRequestObject
+
+	request.PaymentId = paymentId
+	request.CommandId = commandId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetManualInvoiceConfirmation(ctx, request.(GetManualInvoiceConfirmationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetManualInvoiceConfirmation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetManualInvoiceConfirmationResponseObject); ok {
+		if err := validResponse.VisitGetManualInvoiceConfirmationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

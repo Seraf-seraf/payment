@@ -5,10 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	paymentdomain "github.com/Seraf-seraf/payment/domain/payment"
+	"strings"
 	"time"
 
 	invoicedomain "github.com/Seraf-seraf/payment/domain/invoice"
+	paymentdomain "github.com/Seraf-seraf/payment/domain/payment"
 	"github.com/Seraf-seraf/payment/ports"
 	paymentservice "github.com/Seraf-seraf/payment/service/payment"
 	"github.com/google/uuid"
@@ -195,9 +196,26 @@ func (r *InvoiceRepository) Due(ctx context.Context, now time.Time, limit int) (
 	return ids, rows.Err()
 }
 func (r *InvoiceRepository) RecordEvidence(ctx context.Context, v invoicedomain.Evidence) (bool, bool, error) {
+	if v.EvidenceMode == "bank_credits" && strings.HasPrefix(v.FinancialKey, "bank:") {
+		if _, err := r.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtext($1), hashtext(comparable_invoice_bank_key($2)))", v.ConnectionID, v.FinancialKey); err != nil {
+			return false, false, err
+		}
+		var ambiguous bool
+		err := r.db.QueryRow(ctx, `SELECT EXISTS (
+    SELECT 1 FROM invoice_evidence
+    WHERE connection_id=$1 AND evidence_mode='bank_credits' AND financial_key LIKE 'bank:%'
+      AND comparable_invoice_bank_key(financial_key)=comparable_invoice_bank_key($2) AND financial_key<>$2
+) AND NOT EXISTS (
+    SELECT 1 FROM invoice_evidence WHERE connection_id=$1 AND financial_key=$2
+)`, v.ConnectionID, v.FinancialKey).Scan(&ambiguous)
+		if err != nil || ambiguous {
+			return false, ambiguous, err
+		}
+	}
 	details, err := json.Marshal(struct {
-		Kind string `json:"verification_kind"`
-	}{v.VerificationKind})
+		Kind            string     `json:"verification_kind"`
+		ManualCommandID *uuid.UUID `json:"manual_command_id,omitempty"`
+	}{v.VerificationKind, v.ManualCommandID})
 	if err != nil {
 		return false, false, err
 	}

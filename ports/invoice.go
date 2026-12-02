@@ -103,3 +103,23 @@ type InvoiceNotificationDecoderRegistry interface {
 
 var ErrInvoiceNotificationSignature = errors.New("invalid invoice notification signature")
 var ErrInvoiceNotificationMalformed = errors.New("malformed invoice notification")
+
+type ManualInvoiceConfirmationResult struct {
+	Command    invoicedomain.ManualConfirmation
+	Projection InvoiceGetResult
+}
+
+type ManualInvoiceUseCase interface {
+	ConfirmManualInvoicePayment(ctx context.Context, paymentID uuid.UUID, req invoicedomain.ManualConfirmationRequest, merchant merchantdomain.Merchant) (ManualInvoiceConfirmationResult, error)
+	GetManualInvoiceConfirmation(ctx context.Context, paymentID, commandID uuid.UUID, merchant merchantdomain.Merchant) (ManualInvoiceConfirmationResult, error)
+}
+
+type ManualInvoiceConfirmationRepository interface {
+	LockCommand(ctx context.Context, merchantID, commandID uuid.UUID) error
+	Find(ctx context.Context, merchantID, commandID uuid.UUID) (invoicedomain.ManualConfirmation, error)
+	Create(ctx context.Context, command invoicedomain.ManualConfirmation) error
+}
+
+type InvoiceOperationIdentityRegistry interface {
+	InvoiceOperationIdentity(connectionID string) (invoicedomain.Connection, invoicedomain.OperationIdentity, bool)
+}
